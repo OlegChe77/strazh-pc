@@ -1,7 +1,7 @@
 {
   "name": "strazh-pk",
   "productName": "StrazhPC",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Помощник для вашего компьютера: ищет угрозы и освобождает место",
   "main": "src/main/main.js",
   "author": "olegche",

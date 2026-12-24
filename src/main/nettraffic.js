@@ -6,7 +6,7 @@ const path = require('path');
 const { appName } = require('./camwatch');
 
 const POLL_MS = 5000;
-const DAY = 24 * 3600 * 1000;
+const GUARD_MS = 1500;
 const PERIODS = { today: 0, week: 6, month: 29 };          // сколько дней до сегодняшнего захватываем (от полуночи)
 const FRESH_MS = 100 * 1000;                               // минутная запись старше — уже не «сейчас»
 
@@ -85,15 +85,17 @@ function create({ source = null, onChange = () => {}, now = Date.now, pollMs = P
     return list;
   }
 
-  // Окно начинается с момента, когда мы увидели прошлую запись, поэтому ни одна минута не считается дважды.
+  // Окно начинается сразу после прошлой записи, поэтому ни одна минута не считается дважды. Запись может появиться, пока Windows
+  // готовит ответ, и быть НОВЕЕ начала запроса — отсчитываем от времени ответа с запасом (следующая будет лишь через минуту).
   async function step() {
     const g = gen, t = now(), from = seen;
+    if (t <= from) return;
     try {
       const u = await S().usage(from, t);
       if (g !== gen) return;
       const sum = total(u), had = error; error = null;
       if (sum.rx + sum.tx > 0) {
-        last = { from, to: t, map: u }; seen = t;
+        const got = now(); last = { from, to: got, map: u }; seen = got + GUARD_MS;
         addTo(watched, u);
         for (const c of cache.values()) addTo(c.map, u);
         onChange();

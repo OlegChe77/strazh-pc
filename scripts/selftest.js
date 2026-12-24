@@ -622,12 +622,21 @@ const t = async (name, fn) => { try { await fn(); ok++; console.log('  OK  ', na
       clock = new Date(2026, 5, 11, 0, 5, 0).getTime(); assert.strictEqual(await sum('today'), 0, 'вчерашнее осталось в «Сегодня»');
     } finally { n.stop(); }
   });
+  await t('интернет: запись, появившаяся во время ответа Windows, не считается дважды', async () => {
+    let clock = new Date(2026, 5, 10, 15, 0, 0).getTime(); const recs = [], id = dev + 'a\\a.exe';
+    // конец окна Windows не соблюдает: отдаёт и то, что записала, пока готовила ответ
+    const source = { dosPath, usage: async from => { clock += 150; if (recs.length && !recs[0].at) recs[0].at = clock - 20; const m = new Map(); for (const r of recs) if (r.at > from) NT.addTo(m, use({ [id]: [r.rx, 1] })); return m; } };
+    const n = NT.create({ source, now: () => clock, pollMs: 1e9 }); n.start();
+    try { clock += 30000; recs.push({ rx: 100, at: 0 }); for (let i = 0; i < 4; i++) { await n.tick(); clock += 5000; } assert.strictEqual((await n.state('watch')).total.rx, 100); assert.strictEqual((await n.state('today')).total.rx, 100); } finally { n.stop(); }
+  });
   await t('интернет: Windows не ответила — понятная ошибка вместо нулей', async () => {
     const n = NT.create({ source: { dosPath, usage: async () => { throw new Error('нет учёта'); } }, pollMs: 1e9 }); n.start(); try { assert.strictEqual((await n.state('today')).error, 'нет учёта'); } finally { n.stop(); }
   });
   await t('интернет: настоящий учёт Windows читается без прав администратора', async () => {
     const real = require(src('lib/netusage')), c = real.counters(); assert(c.rx >= 0 && c.up >= 0);
-    const m = await real.usage(Date.now() - 7 * 864e5); assert(m instanceof Map); for (const [id, v] of m) assert(typeof id === 'string' && v.rx >= 0 && v.tx >= 0);
+    // на сервере автосборки Windows может не вести такой учёт — тогда важно, что ошибка понятная, а не падение
+    let m; try { m = await real.usage(Date.now() - 7 * 864e5); } catch (e) { if (!process.env.CI) throw e; assert(/^Windows/.test(e.message), e.message); console.log('        (на этом сервере учёта нет: ' + e.message + ')'); return; }
+    assert(m instanceof Map); for (const [id, v] of m) assert(typeof id === 'string' && v.rx >= 0 && v.tx >= 0);
     assert.strictEqual(real.dosPath('System'), null);
   });
 
