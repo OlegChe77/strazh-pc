@@ -33,6 +33,7 @@ const organize = require('./space/organize');
 const weekly = require('./space/weekly');
 const updaterLib = require('./updater');
 const camwatch = require('./camwatch');
+const nettraffic = require('./nettraffic');
 const background = require('./background');
 
 // Запуск по расписанию без окна: программа только готовит сжатые копии.
@@ -406,7 +407,17 @@ function registerIpc() {
     if (!e || !e.path || !fs.existsSync(e.path)) return { ok: false, error: 'Файл программы уже не лежит на прежнем месте.' };
     shell.showItemInFolder(e.path); return { ok: true };
   });
+
+  // ----- кто съел интернет (только чтение учёта Windows; считаем, пока открыто окно и экран хоть раз смотрели) -----
+  guarded('net:get', period => { if (DEMO_CAM) return require('../../scripts/demo').traffic(period); net.start(); return net.state(period); });
+  guarded('net:speed', () => DEMO_CAM ? require('../../scripts/demo').speed() : { ok: true, ...require('./lib/netusage').counters() });
+  guarded('net:reveal', id => {
+    const e = net.get(id);
+    if (!e || !e.path || !fs.existsSync(e.path)) return { ok: false, error: 'Файл программы уже не лежит на прежнем месте.' };
+    shell.showItemInFolder(e.path); return { ok: true };
+  });
 }
+const net = nettraffic.create({ onChange: () => send('net') });
 
 // ---------- кто смотрит в камеру (наблюдение, значок у часов, предупреждения) ----------
 const camCfg = () => ({ enabled: false, trusted: [], ...(store.get('camwatch') || {}) });
@@ -563,7 +574,7 @@ function createWindow(page) {
   win.webContents.on('will-navigate', e => e.preventDefault());
   // Окно закрыли, а программа может остаться в значке у часов: прерываем начатое (как при выходе) и запираем сейф.
   win.on('closed', () => {
-    win = null;
+    win = null; net.stop();
     if (state.busy && state.busy !== 'weekly') { state.cancel = true; if (state.killer) state.killer(); }
     if (state.busy !== 'vault') { vault.lock(); state.vaultPending = []; }
   });

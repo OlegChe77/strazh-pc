@@ -67,4 +67,15 @@ function camera() {
     trusted: [{ key: 'camera|call', name: 'Программа для звонков', device: 'camera' }, { key: 'mic|call', name: 'Программа для звонков', device: 'mic' }]
   };
 }
-module.exports = { findings, stats, prepare, camera };
+// вымышленный расход интернета
+function traffic(period) {
+  const MB = 1024 ** 2, k = { watch: 0.02, today: 1, week: 5.5, month: 21 }[period] || 1, now = Date.now(), d = new Date(); d.setHours(0, 0, 0, 0);
+  const row = (id, name, rx, tx, o = {}) => ({ id: 'n' + id, name, path: null, hint: '', sys: false, gone: false, unknown: false, rx: rx * MB, tx: tx * MB, ...o });
+  const base = [[1, 'Браузер', 3480, 164], [2, 'Магазин игр', 2150, 48], [3, 'Облачный диск', 96, 612], [4, 'Службы Windows (обновления, время и другое)', 540, 12, { sys: true }], [5, 'Программа для звонков', 210, 185], [6, 'Музыка', 118, 3], [7, 'Антивирус', 64, 5]];
+  const rows = base.map(([id, n, rx, tx, o]) => row(id, n, rx * k, tx * k, o));
+  return { ok: true, period, error: null, waiting: false, since: now - 25 * 60000, from: period === 'watch' ? now - 25 * 60000 : d.getTime() - ({ week: 6, month: 29 }[period] || 0) * 864e5,
+    total: { rx: rows.reduce((s, r) => s + r.rx, 0), tx: rows.reduce((s, r) => s + r.tx, 0) }, rows,
+    now: { at: now, sec: 60, rows: [row(2, 'Магазин игр', 312, 6), row(1, 'Браузер', 41, 2), row(3, 'Облачный диск', 1, 18)] } };
+}
+const speed = () => { const s = Date.now() / 1000; return { ok: true, rx: Math.round(s % 1e5 * 6.1 * 1024 ** 2), tx: Math.round(s % 1e5 * 0.45 * 1024 ** 2), up: 1, at: s * 1000 }; };
+module.exports = { findings, stats, prepare, camera, traffic, speed };

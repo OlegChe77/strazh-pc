@@ -142,3 +142,12 @@ p code,.note code{display:inline}
 .cl{display:flex;gap:14px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line)}.cl:last-child{border:0}
 .cl .e{font-size:22px}.cl .tx{flex:1;min-width:0}.cl .tx>span{display:block;color:var(--muted);font-size:14px}.cl details{margin-top:4px}
 @media(max-width:640px){.links{margin-left:0}}
+
+/* экран «Кто съел интернет?» */
+.netsp{display:flex;gap:40px;flex-wrap:wrap;padding:16px 18px}.netsp b{font-family:var(--mono);font-size:24px}.netsp small{display:block;color:var(--muted);font-size:14px}
+.netr{white-space:nowrap}.nettot{margin:10px 0}
+.nt{padding:12px 0;border-bottom:1px solid var(--line)}.nt:last-child{border:0}.nt small,#netNow small{color:var(--muted);font-weight:400}
+.nh{display:flex;gap:10px;align-items:baseline}.nh b{min-width:0;overflow-wrap:anywhere}.nh .ns{margin-left:auto;white-space:nowrap}
+.nsys{border:1px solid var(--line);border-radius:20px;padding:1px 10px;font-size:13px;color:var(--muted);white-space:nowrap}
+.nb{height:6px;background:var(--line);border-radius:3px;margin:8px 0 6px;overflow:hidden}.nb i{display:block;height:100%;background:var(--acc)}
+.nd{color:var(--muted);font-size:14px}

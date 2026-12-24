@@ -22,9 +22,10 @@ const SAY = {
   more: 'Здесь карантин, сейф для паролей, присмотр за камерой и проверка дополнений в браузере.',
   vault: 'Сейф открывается только вашим паролем. Забудете пароль — вернуть данные не сможет никто.',
   ext: 'Проверю дополнения в браузерах. Сам ничего не удаляю — только подскажу, что убрать.',
-  cam: 'Покажу, какие программы включали камеру и микрофон. Сам я ничего не снимаю и не слушаю.'
+  cam: 'Покажу, какие программы включали камеру и микрофон. Сам я ничего не снимаю и не слушаю.',
+  net: 'Покажу, какая программа сколько скачала. Самые прожорливые — сверху.'
 };
-const NAVMAP = { vault: 'more', ext: 'more', cam: 'more' };
+const NAVMAP = { vault: 'more', ext: 'more', cam: 'more', net: 'more' };
 let ti;
 function say(t) { clearInterval(ti); let i = 0; const e = $('#say'); e.textContent = ''; ti = setInterval(() => { e.textContent = t.slice(0, ++i); if (i >= t.length) clearInterval(ti); }, 14); }
 
@@ -57,6 +58,7 @@ function go(id) {
   if (id === 'vault') renderVault();
   if (id === 'ext') renderExt();
   if (id === 'cam') renderCam();
+  if (id === 'net') openNet();
   if (id === 'space') refreshSpaceExtras();
 }
 
@@ -303,7 +305,8 @@ async function renderMore() {
    <div class="stepnum">ИНСТРУМЕНТЫ</div><div class="xs">
     <div class="card x"><span class="e">🔐</span><b>Сейф для паролей</b><p>Запертое хранилище для паролей и важных файлов. Открывается только вашим паролем.</p><button class="btn pri" data-go="vault" type="button">Открыть сейф</button></div>
     <div class="card x"><span class="e">🧩</span><b>Опасные дополнения в браузере</b><p>Найду дополнения, которые следят за вами или показывают лишнюю рекламу.</p><button class="btn pri" data-go="ext" type="button">Проверить</button></div>
-    <div class="card x"><span class="e">📷</span><b>Кто смотрит в камеру?</b><p>Предупрежу, когда программа включит камеру или микрофон, и запишу, кто это был.</p><button class="btn pri" data-go="cam" type="button">Посмотреть</button></div></div>
+    <div class="card x"><span class="e">📷</span><b>Кто смотрит в камеру?</b><p>Предупрежу, когда программа включит камеру или микрофон, и запишу, кто это был.</p><button class="btn pri" data-go="cam" type="button">Посмотреть</button></div>
+    <div class="card x"><span class="e">📶</span><b>Кто съел интернет?</b><p>Покажу, какая программа сколько скачала и кто занимает интернет сейчас.</p><button class="btn pri" data-go="net" type="button">Посмотреть</button></div></div>
    <div class="stepnum">ОБНОВЛЕНИЯ</div><div id="updCard"></div>
    <div class="stepnum">ОТЧЁТ ДЛЯ МАСТЕРА</div>
    <div class="card x"><span class="e">📋</span><b>Понятный итог проверки</b><p>Сохраню текстовый файл с находками, который можно распечатать или отправить мастеру.</p><button class="btn" id="saveReport" type="button"${S.threats ? '' : ' disabled'}>Сохранить отчёт</button></div>

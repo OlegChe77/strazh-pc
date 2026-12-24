@@ -583,6 +583,54 @@ const t = async (name, fn) => { try { await fn(); ok++; console.log('  OK  ', na
     try { assert(startup.isOwnTask(r('D:\\Флешка\\StrazhPC-Portable-1.exe'), own)); } finally { delete process.env.PORTABLE_EXECUTABLE_FILE; }
   });
 
+  // ---------- кто съел интернет ----------
+  const NT = require(src('nettraffic'));
+  const use = o => new Map(Object.entries(o).map(([k, [rx, tx]]) => [k, { rx, tx }]));
+  const dev = '\\device\\harddiskvolume2\\', dosPath = id => id.toLowerCase().startsWith(dev) ? 'C:\\' + id.slice(dev.length) : null;
+  const who = id => NT.identify(id, { dosPath, describe: () => '' });
+  await t('интернет: программы, встроенные приложения и части Windows распознаются', () => {
+    const ff = who(dev + 'program files\\mozilla firefox\\firefox.exe'); assert.strictEqual(ff.name, 'firefox'); assert.strictEqual(ff.path, 'C:\\program files\\mozilla firefox\\firefox.exe'); assert(!ff.sys);
+    for (const id of ['', 'System', 'System\\IPv6 Control Message', dev + 'windows\\system32\\svchost.exe', dev + 'Windows\\explorer.exe', 'MicrosoftWindows.Client.CBS_cw5n1h2txyewy', 'windows.immersivecontrolpanel_cw5n1h2txyewy']) assert(who(id).sys, 'часть Windows не защищена: ' + id);
+    for (const id of [dev + 'windows.old\\x.exe', dev + 'users\\u\\windows\\svchost.exe', dev + 'temp\\system32\\lsass.exe', 'Claude_pzs8sxrjxfjjc']) assert(!who(id).sys, 'чужое принято за Windows: ' + id);
+    assert.strictEqual(who('Claude_pzs8sxrjxfjjc').name, 'Claude'); assert.strictEqual(who('\\device\\harddiskvolume9\\a\\tool.exe').name, 'tool');
+  });
+  await t('интернет: новая версия — та же программа, подделка в другой папке — отдельная', () => {
+    const k = NT.groupKey;
+    assert.strictEqual(k('C:\\A\\Discord\\app-1.0.9172\\Discord.exe'), k('c:\\a\\discord\\app-1.0.9259\\discord.exe'));
+    assert.strictEqual(k('C:\\x\\2.1.355\\3a052a0fad0a\\c.exe'), k('C:\\x\\2.1.400\\77aa2a0fad0a\\c.exe'));
+    assert.notStrictEqual(k('C:\\Program Files\\Chrome\\chrome.exe'), k('C:\\Temp\\chrome.exe')); assert.notStrictEqual(k('C:\\python311\\p.exe'), k('C:\\python312\\p.exe'));
+    assert.strictEqual(NT.folderHint('D:\\Проекты\\Музыка\\python\\python.exe'), 'Музыка');
+  });
+  await t('интернет: подсчёт — минуты складываются один раз, ежечасная «дыра» Windows не уменьшает цифры и не даёт скачка', async () => {
+    let clock = new Date(2026, 5, 10, 15, 0, 0).getTime(), recs = [], hole = 0;
+    const A = dev + 'a\\a.exe', B = dev + 'b\\b.exe';
+    // как ведёт себя Windows: запись помечена временем появления; «дыра» прячет записи старше отметки
+    const source = { dosPath, usage: async (from, to) => { const m = new Map(); for (const r of recs) if (r.at > from && r.at <= to && r.at >= hole) NT.addTo(m, use({ [r.id]: [r.rx, r.tx] })); return m; } };
+    const n = NT.create({ source, now: () => clock, pollMs: 1e9 }), sum = async p => (await n.state(p)).total.rx;
+    const minute = async (id, rx) => { clock += 60000; recs.push({ id, rx, tx: 1, at: clock - 2000 }); await n.tick(); };
+    recs.push({ id: A, rx: 1000, tx: 10, at: clock - 3600e3 }, { id: B, rx: 5000, tx: 10, at: clock - 26 * 3600e3 });
+    n.start();
+    try {
+      let s = await n.state('today'); assert.strictEqual(s.total.rx, 1000); assert(s.waiting); assert.strictEqual(await sum('week'), 6000);
+      await minute(A, 100); await minute(B, 50); await n.tick();
+      assert.strictEqual(await sum('today'), 1150); assert.strictEqual(await sum('watch'), 150); assert.strictEqual(await sum('today'), 1150, 'повторный запрос прибавил ещё раз');
+      hole = clock; await minute(A, 30); s = await n.state('today');
+      assert.strictEqual(s.total.rx, 1180, 'цифры уменьшились'); assert.deepStrictEqual(s.now.rows.map(r => r.rx), [30]);
+      hole = 0; await n.tick(); s = await n.state('today'); assert.strictEqual(s.total.rx, 1180); assert.deepStrictEqual(s.now.rows.map(r => r.rx), [30], 'возвращение записей принято за скачивание');
+      assert.strictEqual(await sum('watch'), 180); clock += 5 * 60000; assert.strictEqual((await n.state('today')).now, null, 'старая минута выдана за «сейчас»');
+      assert((await n.state('constructor')).error); assert.strictEqual(n.get('C:\\x.exe'), null); assert(n.get(s.rows[0].id).path);
+      clock = new Date(2026, 5, 11, 0, 5, 0).getTime(); assert.strictEqual(await sum('today'), 0, 'вчерашнее осталось в «Сегодня»');
+    } finally { n.stop(); }
+  });
+  await t('интернет: Windows не ответила — понятная ошибка вместо нулей', async () => {
+    const n = NT.create({ source: { dosPath, usage: async () => { throw new Error('нет учёта'); } }, pollMs: 1e9 }); n.start(); try { assert.strictEqual((await n.state('today')).error, 'нет учёта'); } finally { n.stop(); }
+  });
+  await t('интернет: настоящий учёт Windows читается без прав администратора', async () => {
+    const real = require(src('lib/netusage')), c = real.counters(); assert(c.rx >= 0 && c.up >= 0);
+    const m = await real.usage(Date.now() - 7 * 864e5); assert(m instanceof Map); for (const [id, v] of m) assert(typeof id === 'string' && v.rx >= 0 && v.tx >= 0);
+    assert.strictEqual(real.dosPath('System'), null);
+  });
+
   await t('обновления: сравнение версий', () => {
     const { cmpVer } = require('../src/main/updater');
     assert.strictEqual(cmpVer('0.2.0', '0.10.0'), -1);

@@ -77,12 +77,28 @@
   <p class="lead">Какие программы включают камеру и микрофон на этом компьютере, когда и надолго ли.</p>
   <div id="camBody"></div>
  </section>
+
+ <section class="page" id="net">
+  <button class="link n" data-go="more" type="button">← Назад к «Ещё»</button>
+  <h1 class="title">&gt; Кто съел интернет?</h1>
+  <p class="lead">Какая программа сколько скачала и отдала на этом компьютере.</p>
+  <div class="stepnum">СКОРОСТЬ ПРЯМО СЕЙЧАС</div>
+  <div class="card netsp" id="netSpeed">Измеряю…</div>
+  <div class="stepnum">КТО КАЧАЕТ СЕЙЧАС</div>
+  <div id="netNow"></div>
+  <div class="stepnum">СКОЛЬКО ВСЕГО</div>
+  <div class="chips" id="netTabs"></div>
+  <div id="netList"></div>
+  <p class="note">Цифры ведёт сама Windows, я их только читаю и никуда не отправляю. По программам они обновляются раз в минуту, а скорость вверху — сразу.</p>
+  <p class="note"><b>Чего здесь не видно.</b> Какие сайты вы открывали: всё, что качает сайт, записано на браузер. Обмен с телефоном, телевизором или принтером в домашней сети тоже попадает сюда, хотя интернет не тратит. С включённым VPN одно и то же может посчитаться дважды. Цифры немного больше размера файлов: вместе с файлом по сети идут служебные данные.</p>
+ </section>
 </main>
 <div class="say"><span class="glow">&gt;</span><span><span id="say"></span><span class="cur"></span></span></div>
 <div class="modal" id="modal"></div>
 <script src="app.js"></script>
 <script src="extra.js"></script>
 <script src="cam.js"></script>
+<script src="net.js"></script>
 <script src="update.js"></script>
 </body>
 </html>
