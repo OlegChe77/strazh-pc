@@ -22,6 +22,13 @@ jobs:
       - run: npm ci
       - name: Самопроверка
         run: npm run selftest
+      # Релиз создаём заранее: иначе сборщик грузит файлы параллельно и создаёт два релиза с одним тегом (было в 0.3.0).
+      - name: Страница релиза
+        if: github.ref_type == 'tag'
+        shell: bash
+        run: gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --verify-tag --title "Страж ПК ${GITHUB_REF_NAME#v}" --notes "Описание скоро появится."
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - name: Сборка и публикация релиза
         run: npm run release
         env:
