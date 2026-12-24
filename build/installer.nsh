@@ -73,3 +73,13 @@ Var pid
     ${endIf}
   ${endIf}
 !macroend
+
+; Uninstall (not an update / reinstall: those always pass --updated): remove our "start with Windows" entry
+; and the notification registration.
+!macro customUnInstall
+  ${ifNot} ${isUpdated}
+    DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "StrazhPC"
+    DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "StrazhPC"
+    DeleteRegKey HKCU "Software\Classes\AppUserModelId\${APP_ID}"
+  ${endIf}
+!macroend

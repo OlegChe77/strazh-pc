@@ -16,7 +16,7 @@ module.exports = async ({ win, app }) => {
   await run("document.querySelector('#scan').click()");
   for (let i = 0; i < 300; i++) { await wait(1000); if (await run("!document.querySelector('#scan').disabled")) break; }
   await shot('1-home');
-  for (const id of ['sec', 'space', 'more']) { await run(`document.querySelector('[data-go=${id}]').click()`); await wait(900); await shot('2-' + id); }
+  for (const id of ['sec', 'space', 'more', 'cam']) { await run(`document.querySelector('[data-go=${id}]').click()`); await wait(900); await shot('2-' + id); }
   console.log('[smoke] текст «Место»:', (await run("document.querySelector('#spaceBody').innerText")).slice(0, 700));
   console.log('[smoke] текст «Защита»:', (await run("document.querySelector('#secHead').innerText + ' | ' + document.querySelectorAll('#list .f').length")));
   app.quit();

@@ -9,7 +9,7 @@ const fs = require('fs');
 const names = require('./names');
 const migrate = require('./migrate');
 app.setName(names.APP);
-app.setAppUserModelId('ru.olegche.strazhpc');
+app.setAppUserModelId(names.APP_ID);
 // Только при разработке: STRAZH_TEST_DIR подменяет личные папки и данные программы тестовыми (для scripts/e2e.js).
 const TEST_DIR = !app.isPackaged && process.env.STRAZH_TEST_DIR;
 if (TEST_DIR) {
@@ -18,6 +18,7 @@ if (TEST_DIR) {
 } else app.setPath('userData', path.join(app.getPath('appData'), names.DATA_DIR));
 
 const HELP_URL = 'https://dalink.to/olegche';
+const CONTACT_URL = 'https://t.me/PravDoruB';
 const paths = require('./lib/paths');
 const storeLib = require('./lib/store');
 const quarantineLib = require('./quarantine');
@@ -31,11 +32,15 @@ const extensions = require('./threats/extensions');
 const organize = require('./space/organize');
 const weekly = require('./space/weekly');
 const updaterLib = require('./updater');
+const camwatch = require('./camwatch');
+const background = require('./background');
 
 // Запуск по расписанию без окна: программа только готовит сжатые копии.
 const headless = process.argv.includes('--weekly');
+// Запуск вместе с Windows: без окна, только наблюдение и значок у часов.
+const trayStart = process.argv.includes(background.TRAY_ARG);
 
-let win = null, store = null, quarantine = null, vault = null, ledger = null, orgLog = null, taskMigration = Promise.resolve();
+let win = null, cam = null, tray = null, store = null, quarantine = null, vault = null, ledger = null, orgLog = null, taskMigration = Promise.resolve();
 const own = { exe: process.execPath, dir: path.dirname(process.execPath) };
 const outRoot = TEST_DIR ? path.join(TEST_DIR, 'out') : path.join(os.homedir(), names.COPIES_DIR);
 const legacyOutRoot = TEST_DIR ? null : path.join(os.homedir(), names.LEGACY.COPIES_DIR);
@@ -379,7 +384,82 @@ function registerIpc() {
   guarded('update:install', () => updater.install());
   guarded('update:setAuto', on => { store.set('autoUpdate', !!on); return { ok: true, auto: autoUpdateOn() }; });
   guarded('help:open', () => { shell.openExternal(HELP_URL); return { ok: true }; });
+  guarded('contact:open', () => { shell.openExternal(CONTACT_URL); return { ok: true }; });
+
+  // ----- кто смотрит в камеру -----
+  guarded('cam:get', () => camState());
+  guarded('cam:set', c => {
+    c = c || {};
+    if (typeof c.enabled === 'boolean') {
+      saveCam({ enabled: c.enabled });
+      if (c.enabled) startCam(); else { stopCam(); background.autostart.set(false); }   // выключили наблюдение — фоновый запуск тоже не нужен
+    }
+    if (typeof c.autostart === 'boolean' && camCfg().enabled) background.autostart.set(c.autostart);
+    return camState();
+  });
+  guarded('cam:clear', () => { cam.journal.clear(); return camState(); });
+  guarded('cam:trust', id => { const e = cam.journal.get(id); if (!e) return { ok: false, error: 'Этой записи уже нет.' }; trustCam([e]); return camState(); });
+  guarded('cam:untrust', key => { saveCam({ trusted: camCfg().trusted.filter(t => t.key !== key) }); return camState(); });
+  guarded('cam:settings', device => { shell.openExternal(device === 'camera' ? 'ms-settings:privacy-webcam' : 'ms-settings:privacy-microphone'); return { ok: true }; });
+  guarded('cam:reveal', id => {
+    const e = cam.journal.get(id);
+    if (!e || !e.path || !fs.existsSync(e.path)) return { ok: false, error: 'Файл программы уже не лежит на прежнем месте.' };
+    shell.showItemInFolder(e.path); return { ok: true };
+  });
 }
+
+// ---------- кто смотрит в камеру (наблюдение, значок у часов, предупреждения) ----------
+const camCfg = () => ({ enabled: false, trusted: [], ...(store.get('camwatch') || {}) });
+const saveCam = patch => store.set('camwatch', { ...camCfg(), ...patch });
+const camShown = new Map();   // о ком и когда уже предупредили
+const DEMO_CAM = TEST_DIR && process.env.STRAZH_DEMO;
+
+function camState() {
+  if (DEMO_CAM) return require('../../scripts/demo').camera(); // вымышленный журнал для скриншотов
+  const cfg = camCfg(), trusted = new Set(cfg.trusted.map(t => t.key));
+  const pub = e => ({ id: e.id, device: e.device, name: e.name, path: e.path, start: e.start, end: e.end, lost: !!e.lost, missed: !!e.missed, before: !!e.before, trusted: trusted.has(camwatch.trustKey(e)) });
+  let now = [], error = cam.error();
+  try { now = cam.now().map(pub); } catch (e) { error = e.message; }
+  return { ok: true, enabled: cfg.enabled, error, now, log: cam.journal.list().map(pub), trusted: cfg.trusted,
+    autostart: { supported: background.autostart.supported(), on: background.autostart.isOn() } };
+}
+function trustCam(entries) {
+  const list = camCfg().trusted;
+  for (const e of entries) { const key = camwatch.trustKey(e); if (!list.some(t => t.key === key)) list.push({ key, name: e.name, device: e.device }); }
+  saveCam({ trusted: list }); send('cam');
+}
+function camTip() {
+  if (cam.error()) return 'Страж ПК: не могу проверить камеру и микрофон';
+  const a = cam.journal.active(), who = d => [...new Set(a.filter(e => e.device === d).map(e => e.name))].join(', ');
+  const c = who('camera'), m = who('mic');
+  return 'Страж ПК\n' + ([c && 'Камера: ' + c, m && 'Микрофон: ' + m].filter(Boolean).join('\n') || 'Камера и микрофон никем не заняты');
+}
+function setupCam() {
+  // при разработке источник можно подменить тестовым разделом реестра (scripts/e2e.js)
+  const testKey = TEST_DIR && process.env.STRAZH_TEST_CAM_KEY;
+  cam = camwatch.create({
+    file: path.join(app.getPath('userData'), 'camera-log.json'),
+    ...(TEST_DIR ? { read: () => testKey ? camwatch.readRows(undefined, testKey) : [] } : {}),
+    onChange: () => { if (cam.isOn()) tray.show(camTip()); send('cam'); },
+    onStarted: started => {
+      const trusted = new Set(camCfg().trusted.map(t => t.key));
+      for (const list of camwatch.pickAlerts(started, { trusted, lastShown: camShown })) {
+        const text = camwatch.alertText(list);
+        if (TEST_DIR && !process.env.STRAZH_TEST_TOAST) { fs.appendFileSync(path.join(TEST_DIR, 'data', 'test-alerts.txt'), text.title + '\n'); continue; }
+        background.notify({ ...text, tray, onOpen: () => openWindow('cam'), onTrust: () => trustCam(list) });
+      }
+    }
+  });
+  tray = background.createTray({ onOpen: () => openWindow(), onCamera: () => openWindow('cam'), onQuit: () => app.quit() });
+}
+function startCam() {
+  if (!camCfg().enabled || cam.isOn()) return;
+  tray.show(camTip());   // значок раньше опроса: предупреждение может понадобиться сразу
+  background.registerToasts();
+  cam.start();
+  tray.show(camTip());
+}
+function stopCam() { cam.stop(); tray.hide(); }
 
 // ---------- копии по расписанию ----------
 const weeklyCfg = () => ({ enabled: false, day: 0, hour: 12, kinds: ['jpg', 'png', 'video'], lastRun: null, lastSummary: null, ...(store.get('weekly') || {}) });
@@ -405,9 +485,16 @@ function recordCompressed(r, it) {
   if (it && (r.status === 'done' || r.status === 'skipped')) ledger.markSeen(it);
   if (r.status === 'done') ledger.addPending(r);
 }
+// Программа уже работает (например, в значке у часов), а Планировщик попросил сделать копии: делаем здесь, когда освободимся.
+function weeklyWhenFree() {
+  if (state.busy === 'weekly') return;
+  if (state.busy) { setTimeout(weeklyWhenFree, 60000); return; }
+  runWeeklyJob();
+}
 async function runWeeklyJob() {
   const cfg = weeklyCfg();
   if (!cfg.enabled) return;
+  const priority = os.getPriority();
   state.busy = 'weekly'; state.cancel = false;
   const sum = { done: 0, skipped: 0, failed: 0, before: 0, after: 0 };
   try {
@@ -429,8 +516,9 @@ async function runWeeklyJob() {
     });
     ledger.flushSeen();
   } catch (e) { sum.error = e.message; }
-  finally { state.busy = null; state.killer = null; }
+  finally { state.busy = null; state.killer = null; try { os.setPriority(process.pid, priority); } catch { /* не критично */ } }
   store.set('weekly', { ...cfg, lastRun: new Date().toISOString(), lastSummary: sum });
+  if (sum.done) await background.registerToasts();
   if (sum.done && Notification.isSupported()) new Notification({ title: 'Страж ПК', body: `Подготовил сжатые копии: ${sum.done} шт. Откройте программу — решите, заменять ли оригиналы.` }).show();
 }
 
@@ -454,22 +542,41 @@ function setupUpdater() {
   });
   // раз в запуск, не сразу: окно должно успеть открыться. Выключается в «Ещё → Обновления».
   if (app.isPackaged && !headless && !TEST_DIR && autoUpdateOn()) setTimeout(() => updater.check().catch(() => {}), 8000);
+  // в значке у часов программа живёт неделями — раз в сутки сверяемся снова (найденное покажется при открытии окна)
+  if (app.isPackaged && !headless && !TEST_DIR) setInterval(() => { if (autoUpdateOn()) updater.check().catch(() => {}); }, 24 * 3600 * 1000);
 }
 
-function createWindow() {
+// page — на каком экране открыть ('cam' — из предупреждения)
+function openWindow(page) {
+  if (!win || win.isDestroyed()) return createWindow(page);
+  if (win.isMinimized()) win.restore();
+  win.show(); win.focus();
+  if (page) send('goto', page);
+}
+function createWindow(page) {
   win = new BrowserWindow({
     width: 1100, height: 780, minWidth: 720, minHeight: 560, backgroundColor: '#050805', title: 'Страж ПК', autoHideMenuBar: true,
     icon: path.join(__dirname, '..', '..', 'build', 'icon.png'),
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false }
   });
-  win.webContents.setWindowOpenHandler(({ url }) => { if (url === HELP_URL) shell.openExternal(HELP_URL); return { action: 'deny' }; });
+  win.webContents.setWindowOpenHandler(({ url }) => { if (url === HELP_URL || url === CONTACT_URL) shell.openExternal(url); return { action: 'deny' }; });
   win.webContents.on('will-navigate', e => e.preventDefault());
-  win.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
+  // Окно закрыли, а программа может остаться в значке у часов: прерываем начатое (как при выходе) и запираем сейф.
+  win.on('closed', () => {
+    win = null;
+    if (state.busy && state.busy !== 'weekly') { state.cancel = true; if (state.killer) state.killer(); }
+    if (state.busy !== 'vault') { vault.lock(); state.vaultPending = []; }
+  });
+  win.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'), page ? { hash: page } : undefined);
 }
 
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
-  app.on('second-instance', () => { if (!win || win.isDestroyed()) createWindow(); else { if (win.isMinimized()) win.restore(); win.focus(); } });
+  app.on('second-instance', (_e, argv) => {
+    if (argv.includes('--weekly')) return weeklyWhenFree();
+    startCam();                                             // мы могли быть запущены только ради копий по расписанию
+    if (!argv.includes(background.TRAY_ARG)) openWindow();
+  });
   app.whenReady().then(() => {
     Menu.setApplicationMenu(null);
     // Данные и копии из папок с русскими именами (прошлые версии) переезжают в новые; до открытия хранилищ.
@@ -491,10 +598,14 @@ else {
         .catch(e => console.error('Перенос задания Планировщика:', e.message));
     }
     setupUpdater();
+    setupCam();
     registerIpc();
-    if (headless) runWeeklyJob().finally(() => { if (!win || win.isDestroyed()) setTimeout(() => app.quit(), 5000); });
-    else createWindow();
+    const idle = () => !win && !cam.isOn();
+    if (headless) runWeeklyJob().finally(() => setTimeout(() => { if (idle()) app.quit(); }, 5000));
+    else if (trayStart && !camCfg().enabled) { background.autostart.set(false); return app.quit(); }   // наблюдение выключено — в фоне делать нечего
+    else { startCam(); if (!trayStart) createWindow(); }
     if (!headless && !app.isPackaged && process.env.STRAZH_SHOTS) require('../../scripts/ui-smoke')({ win, app });
   });
-  app.on('window-all-closed', () => { if (headless && state.busy === 'weekly') return; app.quit(); });
+  // Наблюдение включено — остаёмся в значке у часов (выход — в его меню). Выключено — закрытие окна завершает программу.
+  app.on('window-all-closed', () => { if (cam.isOn() || (headless && state.busy === 'weekly')) return; app.quit(); });
 }

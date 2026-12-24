@@ -133,3 +133,12 @@ p code,.note code{display:inline}
 .upd.err{border-bottom-color:var(--warn)}
 .chk{display:flex;align-items:center;gap:8px;margin-top:10px;color:var(--muted);font-size:14px;cursor:pointer}
 .chk input{accent-color:var(--acc);width:16px;height:16px}
+
+/* контакты и экран «Кто смотрит в камеру?» */
+.links{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap}.links .help{margin-left:0}
+.contact{display:inline-flex;align-items:center;gap:7px;border:1px solid #229ed9;background:#229ed9;color:#fff;font-size:14px;font-weight:600;padding:8px 12px;border-radius:6px}.contact:hover{background:#37aee2}
+.btn.sm{min-height:40px;padding:8px 14px;font-size:15px}
+.camlog{padding:4px 18px}
+.cl{display:flex;gap:14px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line)}.cl:last-child{border:0}
+.cl .e{font-size:22px}.cl .tx{flex:1;min-width:0}.cl .tx>span{display:block;color:var(--muted);font-size:14px}.cl details{margin-top:4px}
+@media(max-width:640px){.links{margin-left:0}}

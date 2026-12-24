@@ -56,4 +56,15 @@ function prepare(dir) {
     const old = new Date(Date.now() - 200 * 864e5); fs.utimesSync(inst, old, old);
   })();
 }
-module.exports = { findings, stats, prepare };
+// вымышленный журнал камеры и микрофона
+function camera() {
+  const at = (days, h, m) => { const d = new Date(); d.setDate(d.getDate() - days); d.setHours(h, m, 0, 0); return d.getTime(); };
+  const row = (id, device, name, start, sec, trusted) => ({ id: 'c' + id, device, name, path: null, start, end: sec === null ? null : start + sec * 1000, lost: false, missed: false, before: false, trusted: !!trusted });
+  return {
+    ok: true, enabled: true, error: null, autostart: { supported: true, on: true },
+    now: [{ ...row(9, 'mic', 'Программа для звонков', Date.now() - 6 * 60000, null, true) }],
+    log: [row(8, 'camera', 'helper-tool', at(1, 23, 41), 38), row(7, 'camera', 'Программа для звонков', at(1, 19, 5), 1980, true), row(6, 'mic', 'Программа для звонков', at(1, 19, 5), 1980, true), row(5, 'mic', 'Браузер', at(3, 12, 17), 9)],
+    trusted: [{ key: 'camera|call', name: 'Программа для звонков', device: 'camera' }, { key: 'mic|call', name: 'Программа для звонков', device: 'mic' }]
+  };
+}
+module.exports = { findings, stats, prepare, camera };

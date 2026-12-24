@@ -17,9 +17,11 @@ Get-ScheduledTask | ? { $_.TaskPath -notlike '\\Microsoft\\*' -and $_.State -ne 
   foreach($a in $_.Actions){ if($a.Execute){ $o+=[pscustomobject]@{src='task';key=($_.TaskPath+$_.TaskName);name=$_.TaskName;value=(('"'+$a.Execute+'" '+$a.Arguments))} } } }
 ConvertTo-Json -Compress -InputObject @($o)`;
 
-// своё задание «копии раз в неделю» не считаем подозрительным
+// своё задание «копии раз в неделю» и свой запуск вместе с Windows не считаем подозрительными (имя наше и файл наш)
 function isOwnTask(r, own) {
-  if (r.src !== 'task' || !names.OWN_TASK_RE.test(r.name || '')) return false;
+  const task = r.src === 'task' && names.OWN_TASK_RE.test(r.name || '');
+  const run = r.src === 'registry' && r.name === names.RUN_NAME && /^HKCU:.*\\Run$/i.test(r.key || '');
+  if (!task && !run) return false;
   const mine = [own && own.exe, process.env.PORTABLE_EXECUTABLE_FILE].filter(Boolean).map(x => x.toLowerCase());
   const dir = own && own.dir ? own.dir.toLowerCase() : null;
   const e = (r.exe || '').toLowerCase();

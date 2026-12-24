@@ -16,7 +16,7 @@
   <button class="nv" data-go="space">🧹 Место на диске</button>
   <button class="nv" data-go="more">🧰 Ещё</button>
  </nav>
- <button class="help" id="help" type="button">❤ Помощь проекту</button>
+ <div class="links"><button class="help" id="help" type="button">❤ Помощь проекту</button><button class="contact" id="contact" type="button"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M21.9 3.4 18.7 19.6c-.2 1-.9 1.3-1.8.8l-4.9-3.6-2.4 2.3c-.3.3-.5.5-1 .5l.4-5 9.1-8.3c.4-.4-.1-.6-.6-.2L6.2 13.200l-4.900-1.500c-1-.3-1-1 .2-1.500L20.500 2.200c.9-.3 1.700.2 1.400 1.200z"/></svg>Контакты</button></div>
 </header>
 <div class="upd hide" id="upd"></div>
 <main>
@@ -70,11 +70,19 @@
   <p class="lead">Найду дополнения, у которых слишком много прав или которые поставились не из магазина.</p>
   <div id="extBody"></div>
  </section>
+
+ <section class="page" id="cam">
+  <button class="link n" data-go="more" type="button">← Назад к «Ещё»</button>
+  <h1 class="title">&gt; Кто смотрит в камеру?</h1>
+  <p class="lead">Какие программы включают камеру и микрофон на этом компьютере, когда и надолго ли.</p>
+  <div id="camBody"></div>
+ </section>
 </main>
 <div class="say"><span class="glow">&gt;</span><span><span id="say"></span><span class="cur"></span></span></div>
 <div class="modal" id="modal"></div>
 <script src="app.js"></script>
 <script src="extra.js"></script>
+<script src="cam.js"></script>
 <script src="update.js"></script>
 </body>
 </html>

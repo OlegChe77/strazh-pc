@@ -482,6 +482,107 @@ const t = async (name, fn) => { try { await fn(); ok++; console.log('  OK  ', na
     assert.deepStrictEqual(weekly.parseLegacyTrigger({}, { day: 2, hour: 9 }), { day: 2, hour: 9 });
   });
 
+  console.log('Кто смотрит в камеру');
+  const camwatch = require(src('camwatch'));
+  const T0 = Date.UTC(2026, 0, 10, 12, 0, 0), ft = ms => BigInt(ms) * 10000n + 116444736000000000n;
+  const row = (device, p, start, stop) => ({ device, ...camwatch.parseKey(p, true), start, stop });
+  const FF = 'C:#Program Files#Mozilla Firefox#firefox.exe', ffRun = new Set(['firefox.exe']);
+  const journal = n => camwatch.createJournal(path.join(base, 'cam', n + '.json'));
+  const live = (j, rows, now, running = ffRun) => j.update(rows, { mode: 'live', now, boot: T0 - 3600e3, running });
+  await t('камера: разбор имени программы и времени Windows', () => {
+    assert.strictEqual(camwatch.fileTimeToMs(ft(T0)), T0); assert.strictEqual(camwatch.fileTimeToMs(0n), 0); assert.strictEqual(camwatch.fileTimeToMs(null), null);
+    assert.strictEqual(new Date(camwatch.fileTimeToMs(0x1dd86c6b20a9768n)).getUTCFullYear(), 2026);
+    assert.strictEqual(camwatch.parseKey(FF, true).path, 'C:\\Program Files\\Mozilla Firefox\\firefox.exe');
+    const pkg = camwatch.parseKey('Microsoft.WindowsCamera_8wekyb3d8bbwe', false);
+    assert.strictEqual(pkg.path, null); assert.strictEqual(camwatch.appName(pkg), 'Камера (программа Windows)');
+    assert.strictEqual(camwatch.appName(camwatch.parseKey('Vendor.CoolApp_abc', false)), 'CoolApp');
+    assert.strictEqual(camwatch.appName(camwatch.parseKey(FF, true)), 'firefox');
+  });
+  await t('камера: чтение настоящего реестра (временный раздел, имя с кириллицей, работает и закончила)', () => {
+    const root = 'Software\\StrazhPC-selftest\\', reg = (...a) => execFileSync('reg.exe', a, { stdio: 'ignore' });
+    const key = (cap, name, start, stop) => { const k = 'HKCU\\' + root + cap + '\\' + name; for (const [v, d] of [['LastUsedTimeStart', start], ['LastUsedTimeStop', stop]]) reg('add', k, '/v', v, '/t', 'REG_QWORD', '/d', '0x' + d.toString(16), '/f'); };
+    try {
+      key('webcam', 'NonPackaged\\D:#Мои программы#Звонилка.exe', ft(T0), 0n);
+      key('microphone', 'Vendor.CoolApp_abc', ft(T0), ft(T0 + 5000));
+      reg('add', 'HKCU\\' + root + 'microphone\\Vendor.Never_abc', '/v', 'Value', '/d', 'Prompt', '/f');
+      const rows = camwatch.readRows(undefined, root);
+      assert.strictEqual(rows.length, 2, JSON.stringify(rows));
+      const c = rows.find(r => r.device === 'camera'), m = rows.find(r => r.device === 'mic');
+      assert.deepStrictEqual([c.path, c.start, c.stop], ['D:\\Мои программы\\Звонилка.exe', T0, 0]);
+      assert.deepStrictEqual([m.pkg, m.path, m.start, m.stop], ['Vendor.CoolApp_abc', null, T0, T0 + 5000]);
+    } finally { try { reg('delete', 'HKCU\\Software\\StrazhPC-selftest', '/f'); } catch { /* раздел не создался */ } }
+    assert.throws(() => camwatch.readRows(undefined, root), /не ведёт записи/);
+  });
+  await t('камера: список запущенных программ и название из файла', () => {
+    const win = require(src('lib/win'));
+    assert(win.runningNames().has(path.basename(process.execPath).toLowerCase()));
+    assert(win.fileDescription('C:\\Windows\\System32\\notepad.exe').length > 2); assert.strictEqual(win.fileDescription('C:\\нет такого.exe'), '');
+  });
+  await t('камера: включили → предупреждение, выключили → в журнале точная длительность', () => {
+    const j = journal('a'); j.update([], { mode: 'first', now: T0 });
+    let r = live(j, [row('camera', FF, T0, 0)], T0 + 1000);
+    assert.strictEqual(r.started.length, 1); assert.strictEqual(j.active().length, 1); assert.strictEqual(j.list().length, 0);
+    assert.strictEqual(live(j, [row('camera', FF, T0, 0)], T0 + 3000).started.length, 0, 'об одном сеансе предупредили дважды');
+    r = live(j, [row('camera', FF, T0, T0 + 61000)], T0 + 62000);
+    assert.strictEqual(r.ended.length, 1); assert.strictEqual(j.active().length, 0);
+    const e = j.list()[0]; assert.strictEqual(e.end - e.start, 61000);
+    assert.strictEqual(journal('a').list().length, 1, 'журнал не сохранился на диск');
+  });
+  await t('камера: включили и выключили между опросами — всё равно замечаем', () => {
+    const j = journal('b'); j.update([], { mode: 'first', now: T0 });
+    const r = live(j, [row('mic', FF, T0, T0 + 500)], T0 + 1500);
+    assert.strictEqual(r.started.length, 1); assert(/ненадолго включала микрофон/.test(camwatch.alertText(r.started).title));
+  });
+  await t('камера: новое начало со старым концом — ждём, пока Windows допишет', () => {
+    const j = journal('g'); j.update([row('mic', FF, T0 - 9000, T0 - 8000)], { mode: 'first', now: T0 });
+    assert.strictEqual(live(j, [row('mic', FF, T0, T0 - 8000)], T0 + 10).started.length, 0);
+    const r = live(j, [row('mic', FF, T0, 0)], T0 + 2000);
+    assert.strictEqual(r.started.length, 1); assert.strictEqual(j.active().length, 1);
+  });
+  await t('камера: первое включение — прошлое без предупреждений; что было без нас, помечено; повторов нет', () => {
+    const j = journal('c'), old = row('mic', FF, T0 - 9e6, T0 - 8e6);
+    assert.strictEqual(j.update([old], { mode: 'first', now: T0 }).started.length, 0); assert(j.list()[0].before);
+    const missed = row('mic', FF, T0 - 5e6, T0 - 4e6), on = row('camera', FF, T0 - 1000, 0);
+    const r = j.update([missed, on], { mode: 'catchup', now: T0, boot: T0 - 1e7, running: ffRun });
+    assert.deepStrictEqual(r.started.map(e => e.device), ['camera'], 'о том, что идёт прямо сейчас, надо сказать, о прошедшем — нет');
+    assert(j.list()[0].missed); assert.strictEqual(j.list().length, 2);
+    const j2 = journal('c'); assert.strictEqual(j2.update([missed, on], { mode: 'catchup', now: T0, boot: T0 - 1e7, running: ffRun }).started.length, 0, 'после перезапуска повторное предупреждение');
+  });
+  await t('камера: «незакрытая» запись после сбоя питания или закрытия программы не считается работающей', () => {
+    const r = row('camera', FF, T0, 0);
+    assert(camwatch.isActive(r, { now: T0 + 5000, boot: T0 - 5000, running: ffRun }));
+    assert(!camwatch.isActive(r, { now: T0 + 9e6, boot: T0 + 8e6, running: ffRun }), 'запись старше включения компьютера');
+    assert(!camwatch.isActive(r, { now: T0 + 5000, boot: T0 - 5000, running: new Set() }), 'программа не запущена');
+    const j = journal('d'); j.update([], { mode: 'first', now: T0 }); live(j, [r], T0 + 1000); live(j, [r], T0 + 4000, new Set());
+    assert.strictEqual(j.active().length, 0); assert.strictEqual(j.list()[0].end, T0 + 4000);
+    const k = journal('d2'); k.update([], { mode: 'first', now: T0 }); live(k, [r], T0 + 1000);
+    k.update([r], { mode: 'catchup', now: T0 + 9e6, boot: T0 + 8e6, running: ffRun }); assert(k.list()[0].lost, 'время окончания неизвестно — так и пишем');
+  });
+  await t('камера: очистка журнала не трогает текущее и не возвращает старое', () => {
+    const j = journal('e'), a = row('mic', FF, T0, T0 + 1000), b = row('camera', FF, T0 + 2000, 0);
+    j.update([], { mode: 'first', now: T0 }); live(j, [a, b], T0 + 3000); j.clear();
+    assert.strictEqual(j.list().length, 0); assert.strictEqual(j.active().length, 1);
+    live(j, [a, b], T0 + 5000); assert.strictEqual(j.list().length, 0); assert.strictEqual(journal('e').list().length, 0);
+  });
+  await t('камера: «Это моё» — отдельно для камеры и микрофона, переживает обновление программы; без повторов чаще 5 минут', () => {
+    const D = v => `C:#Users#u#AppData#Local#Discord#app-${v}#Discord.exe`;
+    const e = (d, p) => row(d, p, T0, 0), key = camwatch.trustKey;
+    assert.strictEqual(key(e('mic', D('1.0.9172'))), key(e('mic', D('1.0.9259')))); assert.notStrictEqual(key(e('mic', D('1.0.1'))), key(e('camera', D('1.0.1'))));
+    const trusted = new Set([key(e('mic', FF))]), lastShown = new Map(), pick = (l, now) => camwatch.pickAlerts(l, { trusted, lastShown, now });
+    const withName = x => ({ ...x, name: 'X', end: null });
+    assert.deepStrictEqual(pick([withName(e('mic', FF)), withName(e('camera', FF))], T0).map(l => l.map(x => x.device)), [['camera']]);
+    assert.strictEqual(pick([withName(e('camera', FF))], T0 + 60000).length, 0); assert.strictEqual(pick([withName(e('camera', FF))], T0 + camwatch.REPEAT_MS + 1).length, 1);
+    const both = pick([withName(e('camera', D('1.0'))), withName(e('mic', D('1.0')))], T0); assert.strictEqual(both.length, 1); assert(/включила камеру и микрофон/.test(camwatch.alertText(both[0]).title));
+  });
+  await t('автозагрузка: свой запуск вместе с Windows не подозрителен, чужой файл под нашим именем — подозрителен', () => {
+    const own = { exe: 'C:\\Apps\\StrazhPC\\StrazhPC.exe', dir: 'C:\\Apps\\StrazhPC' }, k = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run';
+    const r = (exe, o) => ({ src: 'registry', key: k, name: names.RUN_NAME, exe, ...o });
+    assert(startup.isOwnTask(r(own.exe), own)); assert(!startup.isOwnTask(r('C:\\Temp\\StrazhPC.exe'), own));
+    assert(!startup.isOwnTask(r(own.exe, { name: 'Other' }), own));
+    process.env.PORTABLE_EXECUTABLE_FILE = 'D:\\Флешка\\StrazhPC-Portable-1.exe';
+    try { assert(startup.isOwnTask(r('D:\\Флешка\\StrazhPC-Portable-1.exe'), own)); } finally { delete process.env.PORTABLE_EXECUTABLE_FILE; }
+  });
+
   await t('обновления: сравнение версий', () => {
     const { cmpVer } = require('../src/main/updater');
     assert.strictEqual(cmpVer('0.2.0', '0.10.0'), -1);

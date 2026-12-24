@@ -8,6 +8,9 @@ module.exports = {
   COPIES_DIR: 'StrazhPC Compressed Copies',      // в папке пользователя
   TASK_NAME: 'StrazhPC - weekly copies',         // задание Планировщика
   portRuleName: port => `StrazhPC: port ${port} blocked`,  // правило Брандмауэра
+  APP_ID: 'ru.olegche.strazhpc',                 // тот же, что build.appId в package.json
+  RUN_NAME: APP,                                 // запись автозапуска (HKCU\…\Run)
+  TRAY_ARG: '--tray',                            // запуск вместе с Windows: без окна, только значок у часов
   OWN_TASK_RE: /^(StrazhPC|Страж ПК)/,           // «своё» задание в проверке автозагрузки (новое и старое имя)
   LEGACY: {
     DATA_DIR: 'Страж ПК',
